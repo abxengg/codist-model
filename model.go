@@ -57,6 +57,16 @@ type Client struct {
 	URL, Name string
 	Ctx       int
 	HTTP      *http.Client
+	// Remote, when set, takes every call instead of the server at URL: a cloud model a person turned on for a
+	// repository (github.com/abxengg/codist-cloud). Nil, the default, means the model server the person runs.
+	Remote Remote
+}
+
+// Remote is a model reached some other way than a server the person runs. It answers in JSON text; the client
+// decodes it and tells the Observer, as for any call, so the activity screen and the trail see cloud calls too.
+type Remote interface {
+	Status(ctx context.Context) (bool, string)
+	Chat(ctx context.Context, system, user string, schema any) (string, Usage, error)
 }
 
 // New makes a client. A review can take minutes on a laptop, so the timeout is long.
@@ -66,6 +76,9 @@ func New(url, name string, ctx int) *Client {
 
 // Status says whether the server answers and has the model, in words a person can act on.
 func (c *Client) Status(ctx context.Context) (bool, string) {
+	if c.Remote != nil {
+		return c.Remote.Status(ctx)
+	}
 	if c.api(ctx) == apiOpenAI {
 		return c.statusOpenAI(ctx)
 	}
@@ -119,6 +132,9 @@ func (u Usage) DecodeRate() float64 {
 // given, is a JSON schema the server must follow, so required fields such as a quoted line of code
 // cannot be left out.
 func (c *Client) ChatJSON(ctx context.Context, system, user string, schema any, out any) (Usage, error) {
+	if c.Remote != nil {
+		return c.chatRemote(ctx, system, user, schema, out)
+	}
 	if c.api(ctx) == apiOpenAI {
 		return c.chatOpenAI(ctx, system, user, schema, out)
 	}
